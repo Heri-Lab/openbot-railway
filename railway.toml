@@ -1,0 +1,6 @@
+# Railway deployment configuration reference for this image-based service.
+# Select ghcr.io/copilotkit/openbot:latest as the service's Docker image
+# in Railway's UI; image source selection is not configured by this file.
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
