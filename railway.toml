@@ -1,6 +1,5 @@
-# Railway deployment configuration reference for this image-based service.
-# Select ghcr.io/copilotkit/openbot:latest as the service's Docker image
-# in Railway's UI; image source selection is not configured by this file.
+# Railway service configuration.
+# No HTTP port is exposed: the official OpenBot container is outbound-only.
 [deploy]
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5
