@@ -1,89 +1,80 @@
-# OpenBot on Railway (single-container starter)
+# OpenBot on Railway (experimental)
 
-A starter configuration for deploying [CopilotKit/OpenBot](https://github.com/CopilotKit/OpenBot) to Railway using the official published container image.
+This repository targets **OpenBot by Earendil** ([openbot.run](https://openbot.run)), the local-first AI coworker/agent workspace that can run Pi, Claude Code, Codex and other providers.
 
-> **Deployment shape:** one OpenBot container + embedded PostgreSQL + a Railway persistent volume. This is the simplest Railway setup, not a horizontally-scaled architecture. CopilotKit Intelligence is a required external service.
+It does **not** target CopilotKit's similarly named OpenBot.
 
-## Quick deploy
+## Important: Railway compatibility
 
-1. In Railway, create a new project and add a service using **Docker Image**.
-2. Set image to `ghcr.io/copilotkit/openbot:latest`.
-3. Set the service's exposed port to `3001` (Railway detects it from `PORT` once set).
-4. Attach a persistent volume mounted at **`/var/lib/postgresql** (do not mount at `/var/lib/postgresql/data`).
-5. Add the environment variables in the [Environment variables](#environment-variables) section below.
-6. Generate a Railway public domain for the service.
-7. Set `TRUSTED_ORIGINS` to that exact HTTPS origin (e.g. `https://your-openbot.up.railway.app`).
-8. Deploy/redeploy after variables and volume are configured.
+OpenBot's official container is designed to run on a Linux host with container security settings and user-namespace support. The official Docker instructions require:
 
-## Environment variables
+- `seccomp=./seccomp.json`
+- `no-new-privileges:true`
+- shared memory of 1 GiB
+- persistent storage mounted at `/data`
 
-Required for the basic single-user deployment:
+Railway supports persistent volumes and Docker-image deployments, but its normal service configuration does not expose all Docker runtime security options (notably a custom seccomp profile). Therefore this is an **experimental deployment path, not an officially supported or verified Railway deployment**. The container may fail to start if Railway's runtime does not provide the kernel/user-namespace features OpenBot needs. For a dependable production deployment, use an Ubuntu 24.04/26.04 VPS following the upstream self-hosted-server or Docker guide.
 
-| Variable | Value |
-| --- | --- |
-| `PORT` | `3001` |
-| `SERVER_PORT` | `3001` |
-| `EMBEDDED_POSTGRES` | `on` |
-| `OPENBOT_SINGLE_USER` | `true` |
-| `TRUSTED_ORIGINS` | Your Railway HTTPS origin, no trailing slash |
-| `KEY_ENCRYPTION_KEY` | Generate a unique base64 secret (instructions below) |
-| `INTELLIGENCE_API_URL` | CopilotKit Intelligence API URL for your account/project |
-| `INTELLIGENCE_GATEWAY_WS_URL` | CopilotKit Intelligence websocket URL for your account/project |
-| `CPK_INTELLIGENCE_API_KEY` | CopilotKit Intelligence project key |
-| `OPENAI_API_KEY` | OpenAI API key for built-in Bots (or configure another supported provider) |
+## Deploy on Railway
 
-Optional but recommended:
+1. Create a Railway project and add this GitHub repository as a service.
+2. Railway will build the included `Dockerfile`, which is based on the official image `ghcr.io/nightly-labs/openbot:latest`.
+3. Add a Railway **Volume** and mount it at **`/data`**. This is essential: it stores the OpenBot server's home, settings, sign-ins, workspaces and agent data.
+4. Deploy the service. **Do not configure a public HTTP port or health check**: the official container publishes no port and makes outbound connections only.
+5. Open a shell into the running service using the Railway CLI:
+   
+   ```bash
+   railway link
+   railway ssh --service <your-service-name>
+   ```
 
-| Variable | Value |
-| --- | --- |
-| `OPENBOT_SELF_HOST_BANNER` | `false` to hide self-hosting help banner |
-| `DEPLOYMENT_ID` | A short unique deployment name, e.g. `railway-prod` |
-| `AGENT_STALL_TIMEOUT_MS` | `60000` |
+6. In the container shell, sign in:
+   
+   ```bash
+   openbot login
+   ```
 
-### Generate secrets
+   Enter the email address and one-time code sent by OpenBot. After login, the server should appear in the server list for that OpenBot account.
+7. Open the OpenBot desktop app, iPhone app, or [openbot.run/app](https://openbot.run/app) with the same account and select the new server. Connect Pi or another provider from the app's provider settings.
 
-Generate `KEY_ENCRYPTION_KEY` locally using:
+If `railway ssh` does not provide an interactive terminal for the login prompt, use the official one-time server claim flow from the desktop app's **Add server → Other options → New server on another computer** flow. That claim is single-use and expires after 15 minutes; do not commit it or paste it into repository files.
 
-```bash
-openssl rand -base64 32
-```
+## Configuration
 
-Do not reuse the example value or commit secrets to Git.
+No application port, database URL, API key, or CopilotKit Intelligence variables are required for this server image. Provider sign-in happens in OpenBot after the server is registered.
 
-## CopilotKit Intelligence setup
+The persistent Railway volume must be mounted at `/data`. Do not use an ephemeral filesystem for this path.
 
-OpenBot requires CopilotKit Intelligence for durable conversation threads and memory; it does not run in a degraded mode without it. For managed Intelligence, use the API and gateway URLs shown by your CopilotKit account and create/copy the project API key. A self-hosted Intelligence installation has its own deployment and licensing requirements.
+## Official container details
 
-## Security warning — single-user mode
+- Image: `ghcr.io/nightly-labs/openbot:latest`
+- Architectures: `linux/amd64` and `linux/arm64`
+- Persistent data: `/data`
+- Published ports: none
+- Container shared memory expected by upstream Docker example: `1g`
+- Stop grace period in upstream Docker example: 60 seconds
 
-`OPENBOT_SINGLE_USER=true` makes **every visitor an administrator**. Use it only for a private deployment, with access restricted at the network/proxy layer or for an individual user. Do not expose this configuration to the public internet or invite others to use it. For a team deployment, disable single-user mode and configure a supported OAuth provider, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `TRUSTED_ORIGINS`, and `INITIAL_ADMIN_EMAILS` as described in OpenBot's upstream `.env.example` and configuration guide.
+The upstream Docker Compose file also applies a custom seccomp profile and `no-new-privileges`. Those options are intentionally not represented as Railway environment variables because they are Docker runtime security settings, not app configuration.
 
-## Persistence and backups
+## Updating
 
-- Keep the Railway volume mounted at `/var/lib/postgresql`.
-- Back up the volume/database regularly before upgrades or migrations.
-- Do not remove the volume when redeploying the service; it contains OpenBot's database.
-- The container's other filesystem areas are ephemeral.
-
-## Upgrade strategy
-
-- `latest` follows upstream releases. For more predictable upgrades, replace it with a version tag (e.g. `ghcr.io/copilotkit/openbot:vX.Y.Z`) after checking the release notes.
-- Back up first, then deploy the updated image and verify the service logs and app login.
+The Dockerfile currently tracks `latest`. For controlled upgrades, pin the base image to a release tag after checking the upstream release notes. Back up the Railway volume before upgrades. OpenBot warns against rolling back to an older version after a database migration.
 
 ## Troubleshooting
 
-- **Startup/config errors:** inspect the Railway deployment logs; confirm the required Intelligence variables, model key, and a valid non-default encryption key.
-- **Origin/callback issues:** ensure `TRUSTED_ORIGINS` exactly matches the deployed HTTPS origin.
-- **Database initialization/persistence:** check volume mount path is exactly `/var/lib/postgresql`.
-- **Browser computer issues:** Railway runs the full OpenBot container, but resource limits and browser behavior can vary. Test a basic browser action before relying on the deployment.
+- **Container exits at startup:** likely a host-kernel, user-namespace, or container-security compatibility issue. Check Railway deploy logs. If required kernel features are unavailable, move the deployment to a supported Ubuntu VPS.
+- **Server does not appear in the app:** confirm `openbot login` completed successfully and that the same OpenBot account is used in the client.
+- **Lost settings/workspaces after redeploy:** verify that the Railway volume is attached at exactly `/data`.
+- **No web page on the Railway domain:** expected. The official container does not publish an HTTP web interface or port. Use the OpenBot client to connect.
 
-## Upstream references
+## Upstream documentation
 
-- OpenBot repo: https://github.com/CopilotKit/OpenBot
-- Deployment guide: https://github.com/CopilotKit/OpenBot/blob/main/docs/deployment.md
-- Environment reference: https://github.com/CopilotKit/OpenBot/blob/main/.env.example
-- Railway templates documentation: https://docs.railway.com/templates/create
+- [OpenBot website](https://openbot.run/)
+- [Pi provider](https://openbot.run/providers/pi)
+- [Official source repository](https://github.com/nightly-labs/openbot)
+- [Official Docker guide](https://github.com/nightly-labs/openbot/blob/main/docs/docker.md)
+- [Self-hosted server guide](https://github.com/nightly-labs/openbot/blob/main/docs/self-hosted-server.md)
 
-## Notes about Railway templates
+## License
 
-Railway's one-click marketplace template is created/published in Railway's Template editor. This repository is a deployment starter and checklist; it is **not itself a published Railway template URL**. Use the steps above to configure a service, then save that project as a template in Railway if you want a reusable one-click deployment.
+This repository contains deployment instructions and a Dockerfile. OpenBot itself is a separate upstream project; see its repository for its license and notices.
